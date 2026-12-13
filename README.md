@@ -9,7 +9,7 @@ Without it: Find and download episodes yourself.
 lemonfiber installs Medusa with the adapter this repository holds, which speaks
 lemonfiber's `indexer.pull` and `library.curate` contracts in front of Medusa: a
 Rust crate built on the core's adapter kit, into the image
-`ghcr.io/lemonfiber/medusa-adapter`, published from every commit on `main` and
+`ghcr.io/lemonfiber-plugins/medusa`, published from every commit on `main` and
 from each tag the release train cuts. It tells Medusa which Prowlarr or
 NZBHydra2 to take its indexers from, brings Medusa level with what Prowlarr holds
 each time lemonfiber seeds, and registers and reads its download clients, root
