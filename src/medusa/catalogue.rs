@@ -3,8 +3,8 @@ use lemonfiber_adapter_kit::endpoint::form_encoded;
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::media::{Format, Kind, TitleKind};
 use lemonfiber_ports::service::{
-    AddPlan, Added, Catalogue, CatalogueEntry, CutoffUnmet, Failure, Maintenance, MusicQuality,
-    QualityReleases, ReleaseProbe,
+    AddPlan, Added, Catalogue, CatalogueEntry, CuratorId, CustomFormats, CutoffUnmet, Failure,
+    Maintenance, Matched, MusicQuality, QualityReleases, ReleaseProbe, Scored,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -54,7 +54,7 @@ fn entry(found: &[Value]) -> Option<CatalogueEntry> {
             .and_then(|aired| aired.get(..YEAR_DIGITS))
             .and_then(|year| year.parse().ok()),
         reference,
-        held_as: held.then_some(reference),
+        held_as: held.then(|| CuratorId::integer(reference)),
     })
 }
 
@@ -229,7 +229,7 @@ impl Catalogue for Medusa {
         )
         .await?;
         Ok(Added {
-            id: entry.reference,
+            id: CuratorId::integer(entry.reference),
             title: entry.title.clone(),
         })
     }
@@ -310,6 +310,24 @@ impl QualityReleases for Medusa {
 impl MusicQuality for Medusa {
     async fn apply_music_format(&self, _format: Format) -> Result<(), Failure> {
         Err(unsupported("it files no music"))
+    }
+}
+
+/// Why Medusa is not asked for custom formats.
+const NO_FORMATS: &str = "Medusa holds no custom formats";
+
+#[async_trait]
+impl CustomFormats for Medusa {
+    async fn custom_formats(&self) -> Result<Scored, Failure> {
+        Err(unsupported(NO_FORMATS))
+    }
+
+    async fn remove_custom_format(&self, _id: u32) -> Result<(), Failure> {
+        Err(unsupported(NO_FORMATS))
+    }
+
+    async fn matched(&self, _release: &str) -> Result<Matched, Failure> {
+        Err(unsupported(NO_FORMATS))
     }
 }
 

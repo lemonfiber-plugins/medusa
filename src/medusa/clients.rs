@@ -346,6 +346,7 @@ impl Client for Medusa {
                         field: Slot::Nzb.field().to_owned(),
                         value: usenet.category.clone(),
                     }),
+                    completed: None,
                 }
             })
         });
@@ -358,6 +359,7 @@ impl Client for Medusa {
                     field: Slot::Torrent.field().to_owned(),
                     value: torrent.label.clone(),
                 }),
+                completed: None,
             })
         });
         Ok(usenet.into_iter().chain(torrent).collect())

@@ -2,8 +2,8 @@ use lemonfiber_fixtures::http::{Answer, Fake};
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::media::{Kind, TitleKind};
 use lemonfiber_ports::service::{
-    CuratedSeason, CuratedTitle, DownloadState, DownloadedEpisode, Downloading, Fulfilling as _,
-    TitleRequest,
+    Clearing as _, CuratedSeason, CuratedTitle, CuratorId, DownloadState, DownloadedEpisode,
+    Downloading, Fulfilling as _, TitleRequest,
 };
 use serde_json::{json, Value};
 
@@ -65,7 +65,7 @@ fn seasons(specials: bool) -> Vec<CuratedSeason> {
 fn titled(reference: i64, title: &str, year: u32, monitored: bool, specials: bool) -> CuratedTitle {
     CuratedTitle {
         reference,
-        id: Some(reference),
+        id: Some(CuratorId::from(reference)),
         title: title.to_owned(),
         year: Some(year),
         monitored,
@@ -143,7 +143,10 @@ async fn a_series_it_holds_is_catalogued_and_held_by_its_thetvdb_id() {
         Some(held.clone())
     );
     assert_eq!(
-        medusa(&fake).held_title(Kind::Tv, FAWLTY).await.ok(),
+        medusa(&fake)
+            .held_title(Kind::Tv, &CuratorId::from(FAWLTY))
+            .await
+            .ok(),
         Some(held)
     );
     assert_eq!(
@@ -172,8 +175,14 @@ async fn films_are_neither_held_nor_requested() {
             .await),
         none
     );
-    assert_eq!(why(medusa.search(TitleKind::Movies, 1).await), none);
-    assert_eq!(why(medusa.remove(Kind::Movies, 1).await), none);
+    assert_eq!(
+        why(medusa.search(TitleKind::Movies, &CuratorId::from(1)).await),
+        none
+    );
+    assert_eq!(
+        why(medusa.remove(Kind::Movies, &CuratorId::from(1)).await),
+        none
+    );
     assert_eq!(why(medusa.downloading(TitleKind::Movies).await), none);
     assert!(asked(&fake).is_empty());
 }
@@ -185,7 +194,7 @@ async fn albums_and_books_are_neither_listed_searched_nor_downloading() {
     for (kind, noun) in [(TitleKind::Music, "album"), (TitleKind::Books, "book")] {
         let none = || so(unsupported(&format!("it files no {noun}")));
         assert_eq!(why(medusa.titles(kind).await), none());
-        assert_eq!(why(medusa.search(kind, 1).await), none());
+        assert_eq!(why(medusa.search(kind, &CuratorId::from(1)).await), none());
         assert_eq!(why(medusa.downloading(kind).await), none());
     }
     assert!(asked(&fake).is_empty());
@@ -616,8 +625,14 @@ async fn a_series_it_holds_is_searched_and_removed_with_its_files() {
         ),
     ]);
     let medusa = medusa(&fake);
-    assert!(medusa.search(TitleKind::Tv, FAWLTY).await.is_ok());
-    assert!(medusa.remove(Kind::Tv, FAWLTY).await.is_ok());
+    assert!(medusa
+        .search(TitleKind::Tv, &CuratorId::from(FAWLTY))
+        .await
+        .is_ok());
+    assert!(medusa
+        .remove(Kind::Tv, &CuratorId::from(FAWLTY))
+        .await
+        .is_ok());
     assert_eq!(
         writes(&fake),
         [
@@ -640,8 +655,14 @@ async fn a_series_it_does_not_hold_is_neither_searched_nor_removed() {
     let fake = Fake::by_route_in_turn(vec![(Method::Get, "/series?", vec![json(200, &json!([]))])]);
     let medusa = medusa(&fake);
     let none = so(refused("Medusa holds no series with TheTVDB id 81189"));
-    assert_eq!(why(medusa.search(TitleKind::Tv, BAD).await), none);
-    assert_eq!(why(medusa.remove(Kind::Tv, BAD).await), none);
+    assert_eq!(
+        why(medusa.search(TitleKind::Tv, &CuratorId::from(BAD)).await),
+        none
+    );
+    assert_eq!(
+        why(medusa.remove(Kind::Tv, &CuratorId::from(BAD)).await),
+        none
+    );
     assert!(writes(&fake).is_empty());
 }
 
@@ -659,7 +680,10 @@ async fn a_removal_medusa_refuses_is_a_failure() {
             vec![json(200, &json!([fawlty(false, "Wanted")]))],
         ),
     ]);
-    assert!(medusa(&fake).remove(Kind::Tv, FAWLTY).await.is_err());
+    assert!(medusa(&fake)
+        .remove(Kind::Tv, &CuratorId::from(FAWLTY))
+        .await
+        .is_err());
 }
 
 fn snatch(slug: &str, episode: u32, bits: &[i64]) -> Value {
@@ -706,7 +730,7 @@ async fn what_is_downloading_names_its_series_its_episode_and_where_it_stands() 
         .await
         .unwrap_or_default();
     let one = |episode: u32, left: u64, state: DownloadState, title: &str| Downloading {
-        title_id: FAWLTY,
+        title_id: CuratorId::from(FAWLTY),
         release: format!("Release.S01E0{episode}"),
         bytes: 2_000_000,
         left,
@@ -810,9 +834,15 @@ async fn with_the_lookup_on_a_series_it_holds_is_answered_from_medusa_alone() {
             .ok()
             .flatten()
             .map(|title| title.id),
-        Some(Some(FAWLTY))
+        Some(Some(CuratorId::from(FAWLTY)))
     );
-    assert_eq!(medusa.held_title(Kind::Tv, BAD).await.ok(), Some(None));
+    assert_eq!(
+        medusa
+            .held_title(Kind::Tv, &CuratorId::from(BAD))
+            .await
+            .ok(),
+        Some(None)
+    );
     assert_eq!(medusa.catalogued(Kind::Tv, 0).await.ok(), Some(None));
     assert!(!asked(&fake)
         .iter()
@@ -860,4 +890,36 @@ async fn with_tvmaze_looked_up_in_a_series_it_does_not_hold_is_catalogued_from_t
     assert!(!asked(&fake)
         .iter()
         .any(|(_, url, _)| url.contains("thetvdb.com")));
+}
+
+#[tokio::test]
+async fn a_series_files_are_neither_listed_nor_deleted() {
+    let fake = Fake::silent();
+    let medusa = medusa(&fake);
+    let none = so(unsupported(
+        "this adapter lists and deletes none of a series' files in Medusa",
+    ));
+    let id = CuratorId::from(FAWLTY);
+    assert_eq!(why(medusa.files(Kind::Tv, &id).await), none);
+    assert_eq!(
+        why(medusa
+            .delete_files(Kind::Tv, &id, &[CuratorId::from(1)])
+            .await),
+        none
+    );
+    assert!(fake.requests().is_empty());
+}
+
+#[tokio::test]
+async fn an_id_that_is_no_tvdb_id_is_refused_before_anything_is_asked() {
+    let fake = Fake::silent();
+    assert_eq!(
+        why(medusa(&fake)
+            .search(TitleKind::Tv, &CuratorId::from("fawlty"))
+            .await),
+        so(refused(
+            "Medusa holds a series by its TheTVDB id, and that is not one"
+        ))
+    );
+    assert!(fake.requests().is_empty());
 }

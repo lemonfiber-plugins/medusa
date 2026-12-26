@@ -2,8 +2,8 @@ use lemonfiber_fixtures::http::{Answer, Fake};
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::media::{Format, Kind, TitleKind};
 use lemonfiber_ports::service::{
-    AddPlan, Catalogue as _, CatalogueEntry, Maintenance as _, MusicQuality as _,
-    QualityReleases as _, ReleaseProbe,
+    AddPlan, Catalogue as _, CatalogueEntry, CuratorId, CustomFormats as _, Maintenance as _,
+    MusicQuality as _, QualityReleases as _, ReleaseProbe,
 };
 use serde_json::{json, Value};
 
@@ -63,7 +63,7 @@ async fn a_term_is_looked_up_on_thetvdb_and_a_series_it_follows_is_named_as_held
                 title: "Breaking Bad".to_owned(),
                 year: None,
                 reference: 81189,
-                held_as: Some(81189),
+                held_as: Some(CuratorId::from(81189)),
             },
         ])
     );
@@ -180,7 +180,7 @@ async fn a_series_is_added_by_its_thetvdb_id_wanted_into_the_planned_folder_and_
         .ok();
     assert_eq!(
         added.map(|one| (one.id, one.title)),
-        Some((75932, "Fawlty Towers".to_owned()))
+        Some((CuratorId::from(75932), "Fawlty Towers".to_owned()))
     );
     assert_eq!(
         asked(&fake),
@@ -475,5 +475,16 @@ async fn what_it_holds_below_its_cutoff_is_unsupported_and_nothing_is_asked() {
         why(medusa(&fake).cutoff_unmet(TitleKind::Tv).await),
         so(unsupported(super::NO_CUTOFF))
     );
+    assert!(fake.requests().is_empty());
+}
+
+#[tokio::test]
+async fn custom_formats_are_unsupported_since_medusa_holds_none() {
+    let fake = Fake::silent();
+    let medusa = medusa(&fake);
+    let none = so(unsupported("Medusa holds no custom formats"));
+    assert_eq!(why(medusa.custom_formats().await), none);
+    assert_eq!(why(medusa.remove_custom_format(1).await), none);
+    assert_eq!(why(medusa.matched("Fawlty.Towers.S01E01").await), none);
     assert!(fake.requests().is_empty());
 }

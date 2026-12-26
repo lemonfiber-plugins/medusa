@@ -1,0 +1,45 @@
+{
+  "port": 443,
+  "tls": true,
+  "headers": {
+    "Content-Type": "text/plain; charset=utf-8"
+  },
+  "answers": [
+    {
+      "method": "GET",
+      "path": "/pymedusa/medusa.github.io/refs/heads/master/sb_network_timezones/network_timezones.txt",
+      "status": 200,
+      "text": "#0:Europe/Madrid\n&TV:Asia/Kolkata\n+Globosat:America/Sao_Paulo\n"
+    },
+    {
+      "method": "GET",
+      "path": "/pymedusa/medusa.github.io/refs/heads/master/providers/broken_providers.json",
+      "status": 200,
+      "text": "[\"danishbits\", \"btdb\", \"morethantv\"]\n"
+    },
+    {
+      "method": "GET",
+      "path": "/pymedusa/medusa.github.io/refs/heads/master/scene_exceptions/scene_exceptions_tvdb.json",
+      "status": 200,
+      "text": "{\"tvdb\": {\"70327\": {\"-1\": [\"Buffy the Vampire Slayer\", \"Buffy\"]}}}"
+    },
+    {
+      "method": "GET",
+      "path": "/pymedusa/medusa.github.io/refs/heads/master/scene_exceptions/scene_exceptions_tvmaze.json",
+      "status": 200,
+      "text": "{\"tvmaze\": {\"24\": {\"-1\": [\"Hawaii Five-O 2010\", \"Hawaii Five-0 2010\"]}}}"
+    },
+    {
+      "method": "GET",
+      "path": "/pymedusa/medusa.github.io/refs/heads/master/scene_exceptions/scene_exceptions_tmdb.json",
+      "status": 200,
+      "text": "{\"tmdb\": {\"95\": {\"-1\": [\"Buffy the Vampire Slayer\", \"Buffy\"]}}}"
+    },
+    {
+      "method": "GET",
+      "path": "/pymedusa/medusa.github.io/refs/heads/master/scene_exceptions/scene_exceptions_imdb.json",
+      "status": 200,
+      "text": "{\"imdb\": {\"13207736\": {\"-1\": [\"Monster The Jeffrey Dahmer Story\"]}}}"
+    }
+  ]
+}

@@ -5,8 +5,8 @@ use lemonfiber_ports::http::Method;
 use lemonfiber_ports::media::{Kind, TitleKind};
 use lemonfiber_ports::service::stage::Stage;
 use lemonfiber_ports::service::{
-    CuratedSeason, CuratedTitle, DownloadedEpisode, Downloading, Failure, Fulfilling, Grabbed,
-    TitleRequest,
+    Clearing, CuratedFile, CuratedSeason, CuratedTitle, CuratorId, DeletedFile, DownloadedEpisode,
+    Downloading, Failure, Fulfilling, Grabbed, TitleRequest,
 };
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
@@ -32,6 +32,8 @@ const ARRIVAL_ROUNDS: usize = 30;
 const BEING_ADDED: &str = "isBeingAdded";
 
 const NO_UNQUEUE: &str = "Medusa cannot take a download out of the client holding it";
+
+const NO_FILES: &str = "this adapter lists and deletes none of a series' files in Medusa";
 
 #[derive(Deserialize)]
 struct QueueStatus {
@@ -77,7 +79,7 @@ fn curated(series: &Series, reference: i64, parts: &[Part]) -> CuratedTitle {
     }
     CuratedTitle {
         reference,
-        id: Some(reference),
+        id: Some(CuratorId::integer(reference)),
         title: series.title.clone(),
         year: series.year.start.map(u32::from),
         monitored: !series.config.paused,
@@ -324,9 +326,13 @@ impl Fulfilling for Medusa {
         Ok(titles)
     }
 
-    async fn held_title(&self, kind: Kind, id: i64) -> Result<Option<CuratedTitle>, Failure> {
+    async fn held_title(
+        &self,
+        kind: Kind,
+        id: &CuratorId,
+    ) -> Result<Option<CuratedTitle>, Failure> {
         Self::filing(kind)?;
-        self.held_as(id).await
+        self.held_as(self.tvdb_of(id)?).await
     }
 
     async fn request(&self, kind: Kind, request: &TitleRequest) -> Result<CuratedTitle, Failure> {
@@ -352,15 +358,15 @@ impl Fulfilling for Medusa {
         self.curated_from(&series, request.reference).await
     }
 
-    async fn search(&self, kind: TitleKind, id: i64) -> Result<(), Failure> {
+    async fn search(&self, kind: TitleKind, id: &CuratorId) -> Result<(), Failure> {
         Self::filing(kind)?;
-        let series = self.held_series(id).await?;
+        let series = self.held_series(self.tvdb_of(id)?).await?;
         self.backlog(&series).await
     }
 
-    async fn remove(&self, kind: Kind, id: i64) -> Result<(), Failure> {
+    async fn remove(&self, kind: Kind, id: &CuratorId) -> Result<(), Failure> {
         Self::filing(kind)?;
-        let series = self.held_series(id).await?;
+        let series = self.held_series(self.tvdb_of(id)?).await?;
         let response = self
             .ask(
                 Method::Delete,
@@ -394,7 +400,7 @@ impl Fulfilling for Medusa {
                     .cloned()
                     .unwrap_or_default();
                 Some(Downloading {
-                    title_id,
+                    title_id: CuratorId::integer(title_id),
                     release: flight.title,
                     bytes: flight.size,
                     left: if flight.stage == Stage::Downloaded {
@@ -419,17 +425,38 @@ impl Fulfilling for Medusa {
     async fn unqueue(
         &self,
         kind: TitleKind,
-        _id: i64,
+        _id: &CuratorId,
         _blocklist: bool,
     ) -> Result<String, Failure> {
         Self::filing(kind)?;
         Err(unsupported(NO_UNQUEUE))
     }
 
-    async fn grab(&self, kind: TitleKind, id: i64, release: &str) -> Result<Grabbed, Failure> {
+    async fn grab(
+        &self,
+        kind: TitleKind,
+        id: &CuratorId,
+        release: &str,
+    ) -> Result<Grabbed, Failure> {
         Self::filing(kind)?;
-        let series = self.held_series(id).await?;
+        let series = self.held_series(self.tvdb_of(id)?).await?;
         self.grabbed_again(&series.id.slug, release).await
+    }
+}
+
+#[async_trait]
+impl Clearing for Medusa {
+    async fn files(&self, _kind: Kind, _id: &CuratorId) -> Result<Vec<CuratedFile>, Failure> {
+        Err(unsupported(NO_FILES))
+    }
+
+    async fn delete_files(
+        &self,
+        _kind: Kind,
+        _id: &CuratorId,
+        _files: &[CuratorId],
+    ) -> Result<Vec<DeletedFile>, Failure> {
+        Err(unsupported(NO_FILES))
     }
 }
 
