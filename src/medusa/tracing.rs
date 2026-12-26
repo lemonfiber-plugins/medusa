@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use lemonfiber_ports::media::TitleKind;
 use lemonfiber_ports::service::stage::{Outcome, HISTORY_HORIZON};
 use lemonfiber_ports::service::{
-    Failure, FoundItem, ItemPart, Pipeline, QueueItem, StuckItem, TraceEvent,
+    CuratorId, Failure, FoundItem, ItemPart, Pipeline, QueueItem, StuckItem, TraceEvent,
 };
 use lemonfiber_ports::Instant;
 use serde_json::Value;
@@ -73,10 +73,12 @@ impl Pipeline for Medusa {
             .into_iter()
             .filter_map(|one| {
                 Some(FoundItem {
-                    id: one.tvdb()?,
+                    id: CuratorId::integer(one.tvdb()?),
                     title: one.title,
                     year: one.year.start.filter(|year| *year > 0),
                     monitored: !one.config.paused,
+                    has_file: None,
+                    reference: None,
                 })
             })
             .collect())
@@ -92,9 +94,13 @@ impl Pipeline for Medusa {
             .collect())
     }
 
-    async fn item_history(&self, kind: TitleKind, id: i64) -> Result<Vec<TraceEvent>, Failure> {
+    async fn item_history(
+        &self,
+        kind: TitleKind,
+        id: &CuratorId,
+    ) -> Result<Vec<TraceEvent>, Failure> {
         Self::filing(kind)?;
-        let Some(slug) = self.slug_of(id).await? else {
+        let Some(slug) = self.slug_of(self.tvdb_of(id)?).await? else {
             return Ok(Vec::new());
         };
         let rows: Vec<HistoryRow> = self
@@ -110,15 +116,18 @@ impl Pipeline for Medusa {
                 outcome(row.status).map(|outcome| TraceEvent {
                     outcome,
                     at: said(&row.action_date),
-                    part: numbered.get(&(row.season, row.episode)).copied(),
+                    part: numbered
+                        .get(&(row.season, row.episode))
+                        .copied()
+                        .map(CuratorId::integer),
                 })
             })
             .collect())
     }
 
-    async fn item_queue(&self, kind: TitleKind, id: i64) -> Result<Vec<QueueItem>, Failure> {
+    async fn item_queue(&self, kind: TitleKind, id: &CuratorId) -> Result<Vec<QueueItem>, Failure> {
         Self::filing(kind)?;
-        let Some(slug) = self.slug_of(id).await? else {
+        let Some(slug) = self.slug_of(self.tvdb_of(id)?).await? else {
             return Ok(Vec::new());
         };
         let flights: Vec<_> = self
@@ -134,7 +143,10 @@ impl Pipeline for Medusa {
         Ok(flights
             .into_iter()
             .map(|flight| QueueItem {
-                part: numbered.get(&(flight.season, flight.episode)).copied(),
+                part: numbered
+                    .get(&(flight.season, flight.episode))
+                    .copied()
+                    .map(CuratorId::integer),
                 stage: flight.stage,
                 stuck: flight.stuck(),
             })
@@ -144,11 +156,11 @@ impl Pipeline for Medusa {
     async fn item_parts(
         &self,
         kind: TitleKind,
-        id: i64,
+        id: &CuratorId,
         season: Option<u32>,
     ) -> Result<Vec<ItemPart>, Failure> {
         Self::filing(kind)?;
-        let Some(slug) = self.slug_of(id).await? else {
+        let Some(slug) = self.slug_of(self.tvdb_of(id)?).await? else {
             return Ok(Vec::new());
         };
         Ok(self
@@ -157,7 +169,7 @@ impl Pipeline for Medusa {
             .into_iter()
             .filter_map(|one| {
                 Some(ItemPart {
-                    id: one.id.tvdb?,
+                    id: CuratorId::integer(one.id.tvdb?),
                     season: one.season,
                     number: one.number,
                     monitored: !UNASKED.contains(&one.status.as_str()),
@@ -186,7 +198,7 @@ impl Pipeline for Medusa {
             .into_iter()
             .map(|flight| StuckItem {
                 queued: None,
-                title_id: held.get(&flight.slug).copied(),
+                title_id: held.get(&flight.slug).copied().map(CuratorId::integer),
                 release: fingerprint(&flight.title),
                 title: flight.show_title,
                 stage: flight.stage,

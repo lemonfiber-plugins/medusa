@@ -3,7 +3,7 @@ use lemonfiber_ports::digest::sha256;
 use lemonfiber_ports::media::TitleKind;
 use lemonfiber_ports::service::stage::{Outcome, Stage};
 use lemonfiber_ports::service::{
-    FoundItem, ItemPart, Pipeline as _, QueueItem, StuckItem, TraceEvent,
+    CuratorId, FoundItem, ItemPart, Pipeline as _, QueueItem, StuckItem, TraceEvent,
 };
 use serde_json::{json, Value};
 
@@ -87,16 +87,20 @@ async fn the_series_it_follows_are_found_by_their_thetvdb_id() {
         medusa(&fake).library(TitleKind::Tv).await.ok(),
         Some(vec![
             FoundItem {
-                id: 75932,
+                id: CuratorId::from(75932),
                 title: "Fawlty Towers".to_owned(),
                 year: Some(1975),
                 monitored: true,
+                has_file: None,
+                reference: None,
             },
             FoundItem {
-                id: 81189,
+                id: CuratorId::from(81189),
                 title: "Breaking Bad".to_owned(),
                 year: None,
                 monitored: false,
+                has_file: None,
+                reference: None,
             },
         ])
     );
@@ -106,7 +110,7 @@ async fn the_series_it_follows_are_found_by_their_thetvdb_id() {
             .await
             .ok()
             .map(|found| found.into_iter().map(|one| one.id).collect::<Vec<_>>()),
-        Some(vec![75932])
+        Some(vec![CuratorId::from(75932)])
     );
 }
 
@@ -116,10 +120,22 @@ async fn films_are_not_traced() {
     let medusa = medusa(&fake);
     let film = || so(unsupported("it files no film"));
     assert_eq!(why(medusa.library(TitleKind::Movies).await), film());
-    assert_eq!(why(medusa.item_history(TitleKind::Movies, 1).await), film());
-    assert_eq!(why(medusa.item_queue(TitleKind::Movies, 1).await), film());
     assert_eq!(
-        why(medusa.item_parts(TitleKind::Movies, 1, None).await),
+        why(medusa
+            .item_history(TitleKind::Movies, &CuratorId::from(1))
+            .await),
+        film()
+    );
+    assert_eq!(
+        why(medusa
+            .item_queue(TitleKind::Movies, &CuratorId::from(1))
+            .await),
+        film()
+    );
+    assert_eq!(
+        why(medusa
+            .item_parts(TitleKind::Movies, &CuratorId::from(1), None)
+            .await),
         film()
     );
     assert_eq!(why(medusa.stuck_items(TitleKind::Movies).await), film());
@@ -134,9 +150,18 @@ async fn albums_and_books_are_not_traced() {
         let none = || so(unsupported(&format!("it files no {noun}")));
         assert_eq!(why(medusa.library(kind).await), none());
         assert_eq!(why(medusa.find_items(kind, "x").await), none());
-        assert_eq!(why(medusa.item_history(kind, 1).await), none());
-        assert_eq!(why(medusa.item_queue(kind, 1).await), none());
-        assert_eq!(why(medusa.item_parts(kind, 1, None).await), none());
+        assert_eq!(
+            why(medusa.item_history(kind, &CuratorId::from(1)).await),
+            none()
+        );
+        assert_eq!(
+            why(medusa.item_queue(kind, &CuratorId::from(1)).await),
+            none()
+        );
+        assert_eq!(
+            why(medusa.item_parts(kind, &CuratorId::from(1), None).await),
+            none()
+        );
         assert_eq!(why(medusa.stuck_items(kind).await), none());
     }
     assert!(fake.requests().is_empty());
@@ -147,15 +172,24 @@ async fn a_series_it_does_not_follow_has_no_history_queue_or_parts() {
     let fake = tracing();
     let medusa = medusa(&fake);
     assert_eq!(
-        medusa.item_history(TitleKind::Tv, 0).await.ok(),
+        medusa
+            .item_history(TitleKind::Tv, &CuratorId::from(0))
+            .await
+            .ok(),
         Some(Vec::new())
     );
     assert_eq!(
-        medusa.item_queue(TitleKind::Tv, 0).await.ok(),
+        medusa
+            .item_queue(TitleKind::Tv, &CuratorId::from(0))
+            .await
+            .ok(),
         Some(Vec::new())
     );
     assert_eq!(
-        medusa.item_parts(TitleKind::Tv, 0, None).await.ok(),
+        medusa
+            .item_parts(TitleKind::Tv, &CuratorId::from(0), None)
+            .await
+            .ok(),
         Some(Vec::new())
     );
     assert!(!fake.asked_for("/history"));
@@ -166,17 +200,20 @@ async fn a_series_it_does_not_follow_has_no_history_queue_or_parts() {
 async fn the_history_of_a_series_names_each_grab_download_and_failure_by_its_episode() {
     let fake = tracing();
     assert_eq!(
-        medusa(&fake).item_history(TitleKind::Tv, 75932).await.ok(),
+        medusa(&fake)
+            .item_history(TitleKind::Tv, &CuratorId::from(75932))
+            .await
+            .ok(),
         Some(vec![
             TraceEvent {
                 outcome: Outcome::Imported,
                 at: lemonfiber_ports::Instant::from_service_text("2026-11-06T19:38:09"),
-                part: Some(180_445),
+                part: Some(CuratorId::from(180_445)),
             },
             TraceEvent {
                 outcome: Outcome::Grabbed,
                 at: lemonfiber_ports::Instant::from_service_text("2026-11-06T19:38:09"),
-                part: Some(180_446),
+                part: Some(CuratorId::from(180_446)),
             },
             TraceEvent {
                 outcome: Outcome::DownloadFailed,
@@ -186,12 +223,12 @@ async fn the_history_of_a_series_names_each_grab_download_and_failure_by_its_epi
             TraceEvent {
                 outcome: Outcome::Grabbed,
                 at: None,
-                part: Some(180_447),
+                part: Some(CuratorId::from(180_447)),
             },
             TraceEvent {
                 outcome: Outcome::Grabbed,
                 at: None,
-                part: Some(180_447),
+                part: Some(CuratorId::from(180_447)),
             },
         ])
     );
@@ -202,15 +239,18 @@ async fn the_history_of_a_series_names_each_grab_download_and_failure_by_its_epi
 async fn what_is_in_flight_for_a_series_is_named_by_its_episode() {
     let fake = tracing();
     assert_eq!(
-        medusa(&fake).item_queue(TitleKind::Tv, 75932).await.ok(),
+        medusa(&fake)
+            .item_queue(TitleKind::Tv, &CuratorId::from(75932))
+            .await
+            .ok(),
         Some(vec![
             QueueItem {
-                part: Some(180_446),
+                part: Some(CuratorId::from(180_446)),
                 stage: Stage::Downloading,
                 stuck: false,
             },
             QueueItem {
-                part: Some(180_447),
+                part: Some(CuratorId::from(180_447)),
                 stage: Stage::Downloading,
                 stuck: true,
             },
@@ -221,7 +261,10 @@ async fn what_is_in_flight_for_a_series_is_named_by_its_episode() {
         ("/series", json(200, &series())),
     ]);
     assert_eq!(
-        medusa(&idle).item_queue(TitleKind::Tv, 75932).await.ok(),
+        medusa(&idle)
+            .item_queue(TitleKind::Tv, &CuratorId::from(75932))
+            .await
+            .ok(),
         Some(Vec::new())
     );
     assert!(!idle.asked_for("/episodes"));
@@ -232,12 +275,12 @@ async fn the_episodes_of_a_series_are_its_parts() {
     let fake = tracing();
     assert_eq!(
         medusa(&fake)
-            .item_parts(TitleKind::Tv, 75932, Some(1))
+            .item_parts(TitleKind::Tv, &CuratorId::from(75932), Some(1))
             .await
             .ok(),
         Some(vec![
             ItemPart {
-                id: 180_445,
+                id: CuratorId::from(180_445),
                 season: 1,
                 number: 1,
                 title: "A Touch of Class".to_owned(),
@@ -245,7 +288,7 @@ async fn the_episodes_of_a_series_are_its_parts() {
                 has_file: true,
             },
             ItemPart {
-                id: 180_446,
+                id: CuratorId::from(180_446),
                 season: 1,
                 number: 2,
                 title: "The Builders".to_owned(),
@@ -253,7 +296,7 @@ async fn the_episodes_of_a_series_are_its_parts() {
                 has_file: false,
             },
             ItemPart {
-                id: 180_447,
+                id: CuratorId::from(180_447),
                 season: 1,
                 number: 3,
                 title: "The Wedding Party".to_owned(),
@@ -275,14 +318,14 @@ async fn each_series_stuck_in_flight_is_named_once() {
                 title: "Fawlty Towers".to_owned(),
                 stage: Stage::Downloading,
                 queued: None,
-                title_id: Some(75932),
+                title_id: Some(CuratorId::from(75932)),
                 release: Some(sha256("release")),
             },
             StuckItem {
                 title: "Breaking Bad".to_owned(),
                 stage: Stage::Downloading,
                 queued: None,
-                title_id: Some(81189),
+                title_id: Some(CuratorId::from(81189)),
                 release: Some(sha256("release")),
             },
         ])

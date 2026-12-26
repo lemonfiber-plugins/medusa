@@ -11,7 +11,7 @@ use lemonfiber_adapter_kit::endpoint::{form_encoded, Endpoint};
 use lemonfiber_adapter_kit::recounting::Recounter;
 use lemonfiber_ports::http::{Http, Method, Request, Response, JSON};
 use lemonfiber_ports::media::TitleKind;
-use lemonfiber_ports::service::{Failure, Record};
+use lemonfiber_ports::service::{CuratorId, Failure, Record};
 use serde_json::Value;
 
 mod again;
@@ -261,6 +261,14 @@ impl Medusa {
             TitleKind::Tv => Ok(()),
             other => Err(unsupported(&format!("it files no {}", other.noun()))),
         }
+    }
+
+    /// The TheTVDB id a curator's id names a series by, as Medusa holds each series.
+    fn tvdb_of(&self, id: &CuratorId) -> Result<i64, Failure> {
+        id.as_str().parse::<i64>().map_err(|_| {
+            self.endpoint
+                .refused("Medusa holds a series by its TheTVDB id, and that is not one")
+        })
     }
 
     fn holding(record: Record) -> Result<(), Failure> {

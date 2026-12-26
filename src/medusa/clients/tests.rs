@@ -20,6 +20,7 @@ fn client(protocol: &str, credential: Credential) -> DownloadClient {
             field: "tvCategory".to_owned(),
             value: "tv".to_owned(),
         },
+        completed: None,
     }
 }
 
@@ -219,6 +220,7 @@ async fn the_clients_it_holds_are_read_by_where_they_are_reached_and_their_categ
                     field: "category".to_owned(),
                     value: "tv".to_owned(),
                 }),
+                completed: None,
             },
             RegisteredClient {
                 id: "torrent".to_owned(),
@@ -228,6 +230,7 @@ async fn the_clients_it_holds_are_read_by_where_they_are_reached_and_their_categ
                     field: "label".to_owned(),
                     value: "series".to_owned(),
                 }),
+                completed: None,
             },
         ])
     );
