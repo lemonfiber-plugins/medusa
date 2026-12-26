@@ -1,0 +1,15 @@
+{
+  "port": 443,
+  "tls": true,
+  "headers": {
+    "Content-Type": "text/html; charset=UTF-8"
+  },
+  "answers": [
+    {
+      "method": "GET",
+      "path": "/map/allNames",
+      "status": 403,
+      "text": "<!DOCTYPE html>"
+    }
+  ]
+}
