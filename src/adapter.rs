@@ -50,13 +50,20 @@ pub const UPSTREAM: &str = "Medusa";
 
 include!(concat!(env!("OUT_DIR"), "/fronted.rs"));
 
+/// The minor of `library.curate` it answers up to: the one `forget_download_client` is declared from.
+pub const LIBRARY_MINOR: u32 = 5;
+
 /// What this adapter says it is: the contracts it speaks and the release it supports.
 #[must_use]
 pub fn about() -> About {
     About {
         speaks: vec![
             lemonfiber_contract::spoken(indexer::pull::CAPABILITY, indexer::pull::MAJOR),
-            lemonfiber_contract::spoken(library::curate::CAPABILITY, library::curate::MAJOR),
+            lemonfiber_contract::spoken_at(
+                library::curate::CAPABILITY,
+                library::curate::MAJOR,
+                LIBRARY_MINOR,
+            ),
         ],
         upstream: UPSTREAM.to_owned(),
         releases: vec![Release {
