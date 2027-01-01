@@ -3,7 +3,7 @@
 //! answer.
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
 use lemonfiber_adapter_kit::credential::Holding;
@@ -11,6 +11,7 @@ use lemonfiber_adapter_kit::endpoint::{form_encoded, Endpoint};
 use lemonfiber_adapter_kit::recounting::Recounter;
 use lemonfiber_ports::http::{Http, Method, Request, Response, JSON};
 use lemonfiber_ports::media::TitleKind;
+use lemonfiber_ports::narration::{Narrator, Silent};
 use lemonfiber_ports::service::{CuratorId, Failure, Record};
 use serde_json::Value;
 
@@ -23,6 +24,7 @@ mod importing;
 mod pulling;
 mod queue;
 mod recounting;
+mod requesting;
 mod series;
 mod tracing;
 mod wire;
@@ -62,17 +64,21 @@ const SEARCH_ROUNDS: usize = 10;
 pub const IMPORT_PATIENCE: Duration = Duration::from_secs(60 * 60);
 
 /// A client for one Medusa, presenting the key `held` supplies on every call to its API,
-/// and signing in to its own pages as the account `username` and `password` supply.
+/// and signing in to its own pages as the account `username` and `password` supply. A clone
+/// of it is the same client, sharing all it keeps.
+#[derive(Clone)]
 pub struct Medusa {
-    endpoint: Endpoint,
+    endpoint: Arc<Endpoint>,
     held: Arc<dyn Holding>,
     username: Arc<dyn Holding>,
     password: Arc<dyn Holding>,
     pause: Duration,
     patience: Option<Duration>,
-    pending: Mutex<BTreeMap<String, tokio::time::Instant>>,
+    pending: Arc<Mutex<BTreeMap<String, tokio::time::Instant>>>,
     lookup: Option<Arc<dyn crate::lookup::Lookup>>,
-    recounter: OnceLock<Recounter>,
+    recounter: Arc<OnceLock<Recounter>>,
+    narrator: Arc<dyn Narrator>,
+    turns: Arc<Mutex<BTreeMap<i64, Weak<requesting::Turn>>>>,
 }
 
 impl Medusa {
@@ -87,15 +93,17 @@ impl Medusa {
         password: Arc<dyn Holding>,
     ) -> Self {
         Self {
-            endpoint: Endpoint::new(http, base, SERVICE),
+            endpoint: Arc::new(Endpoint::new(http, base, SERVICE)),
             held,
             username,
             password,
             pause: SEARCH_WAIT,
             patience: Some(IMPORT_PATIENCE),
-            pending: Mutex::new(BTreeMap::new()),
+            pending: Arc::default(),
             lookup: None,
-            recounter: OnceLock::new(),
+            recounter: Arc::default(),
+            narrator: Arc::new(Silent),
+            turns: Arc::default(),
         }
     }
 
@@ -112,6 +120,14 @@ impl Medusa {
     #[must_use]
     pub fn waiting_on_imports(mut self, patience: Option<Duration>) -> Self {
         self.patience = patience;
+        self
+    }
+
+    /// The same Medusa, telling `narrator` of a request that failed with nobody left to
+    /// answer.
+    #[must_use]
+    pub fn saying_to(mut self, narrator: Arc<dyn Narrator>) -> Self {
+        self.narrator = narrator;
         self
     }
 

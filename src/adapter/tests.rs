@@ -1,9 +1,13 @@
+use std::io::Write as _;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::{header, Request, StatusCode};
 use lemonfiber_contract::adapter::{about_path, ready_path, About};
 use lemonfiber_fixtures::http::{Answer, Fake};
+use lemonfiber_ports::http::{Method, Response};
 use tower::ServiceExt as _;
 
 use super::{
@@ -348,4 +352,90 @@ async fn the_recounting_kit_answers_events_through_its_recounter() {
         "{partial:?}"
     );
     assert!(fake.requests().is_empty());
+}
+
+fn adding_until(finished: &Arc<AtomicBool>) -> Arc<Fake> {
+    let (finished, posted) = (Arc::clone(finished), AtomicBool::new(false));
+    Fake::handing(move |request| {
+        let path = request.url.trim_start_matches(ADDRESS);
+        let body = match (request.method, path) {
+            (Method::Get, "/api/v2/config/main") => r#"{"rootDirs":["0","/tv"]}"#.to_owned(),
+            (Method::Get, "/api/v2/config/consts") => {
+                r#"{"qualities":{"presets":[{"value":4,"name":"HD"}]}}"#.to_owned()
+            }
+            (Method::Post, "/api/v2/series") => {
+                posted.store(true, Ordering::SeqCst);
+                "{}".to_owned()
+            }
+            (Method::Get, "/api/v2/series/tvdb81189?detailed=true") => format!(
+                r#"{{"showQueueStatus":[{{"action":"isBeingAdded","active":{}}}]}}"#,
+                !finished.load(Ordering::SeqCst)
+            ),
+            (Method::Get, path) if path.contains("/episodes") => {
+                r#"[{"slug":"s01e01","season":1,"episode":1,"status":"Wanted"}]"#.to_owned()
+            }
+            (Method::Get, _) if posted.load(Ordering::SeqCst) => {
+                r#"[{"id":{"tvdb":81189,"slug":"tvdb81189"},"title":"Breaking Bad"}]"#.to_owned()
+            }
+            (Method::Get, _) => "[]".to_owned(),
+            _ => "{}".to_owned(),
+        };
+        Box::pin(async move {
+            Ok(Response {
+                status: 200,
+                headers: Vec::new(),
+                body,
+            })
+        })
+    })
+}
+
+async fn comes_to_ask(fake: &Fake, fragment: &str) -> bool {
+    for _ in 0..500 {
+        if fake.asked_for(fragment) {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    false
+}
+
+#[tokio::test]
+async fn a_request_is_carried_out_though_its_connection_closes_before_the_answer(
+) -> std::io::Result<()> {
+    let finished = Arc::new(AtomicBool::new(false));
+    let fake = adding_until(&finished);
+    let medusa = Medusa::new(
+        fake.clone(),
+        ADDRESS,
+        Arc::new(('a'..='p').collect::<String>()),
+        Arc::new(('q'..='x').collect::<String>()),
+        Arc::new(('A'..='P').collect::<String>()),
+    )
+    .pausing(Duration::from_millis(10));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let address = listener.local_addr()?;
+    let served = tokio::spawn(lemonfiber_adapter_kit::serving(
+        kit(a_key(), Arc::new(medusa), "/nowhere"),
+        listener,
+        std::future::pending(),
+    ));
+    let asked = r#"{"kind":"tv","request":{"reference":81189,"root_folder":"/tv","quality_profile":4,"seasons":[1],"anime":false,"later_seasons":false,"search":true}}"#;
+    let mut caller = std::net::TcpStream::connect(address)?;
+    write!(
+        caller,
+        "POST /lemonfiber/library.curate/v1/request HTTP/1.1\r\nhost: medusa-adapter\r\n\
+         authorization: Bearer {}\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n\
+         {asked}",
+        a_key(),
+        asked.len()
+    )?;
+    assert!(comes_to_ask(&fake, "detailed=true").await);
+    drop(caller);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!fake.asked_for("/search/backlog"));
+    finished.store(true, Ordering::SeqCst);
+    assert!(comes_to_ask(&fake, "/search/backlog").await);
+    served.abort();
+    Ok(())
 }

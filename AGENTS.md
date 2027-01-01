@@ -84,7 +84,10 @@ history and the state its download handler reads from each client.
   show queue to finish adding it, sets what airs later to wanted or skipped as
   asked, and then wants every skipped, ignored or unaired episode of the seasons
   asked; a series it holds is unpaused and has those episodes wanted, and nothing
-  else changes. An episode counts as monitored unless it is skipped or ignored, or
+  else changes. It is carried to its end in a task of its own, answered within five
+  seconds (`src/medusa/requesting.rs`; the README says with what). Folder and profile
+  are checked only for a series Medusa lacks, since the gate names neither for one it
+  holds. An episode counts as monitored unless it is skipped or ignored, or
   unaired where the series skips what airs later.
 - **A release is named by its release name** (`ARCH-R389`): its fingerprint is
   the SHA-256 of the name Medusa's history snatched it as. Medusa has no call that

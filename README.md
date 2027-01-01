@@ -60,6 +60,17 @@ the request is refused, naming the seasons asked for and those Medusa holds, and
 the series is taken out of Medusa again, its folder and files left where they
 are. Where some are, Medusa wants those it holds and nothing of the rest.
 
+Medusa can take longer to add a series than whoever asked waits. The adapter
+then answers after two to five seconds, with the series as the lookup names it,
+or as Medusa does once it lists it, and carries the request on, also where the
+caller has hung up. Where it knows no title for the series by then, it refuses,
+saying the request is still being carried out. A request that fails after it was
+answered is said in the adapter's log, which
+`docker logs lemonfiber-medusa-adapter-1` shows: the request service is not told,
+and goes on showing the request as it was answered. An adapter that stops before
+Medusa has finished leaves the series in Medusa with the seasons asked for
+skipped; asking for the series again makes them wanted.
+
 ## How it tells lemonfiber what happened
 
 Asked by lemonfiber's `events`, the adapter tells it each episode Medusa imports
@@ -103,7 +114,8 @@ that read its client as finished.
 The lookup is the one request the adapter makes beyond this machine, and
 lemonfiber lists it with what the stack's services reach. It is off until you
 switch it on, and while it is off nothing goes to TVmaze or TheTVDB. Each time
-the request service looks up a series Medusa does not hold, the adapter, set to
+the request service looks up a series Medusa does not hold, and once for a request
+Medusa takes longer than two seconds to add, the adapter, set to
 `tvmaze`, asks `api.tvmaze.com` which show has that TheTVDB id and reads that
 show and its episodes, sending no key, no account and nothing else about you or
 your library; it follows no redirect, reads only a show at `api.tvmaze.com`, and

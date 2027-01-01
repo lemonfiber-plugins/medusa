@@ -74,7 +74,8 @@ async fn serve(settings: &Settings) -> Result<(), String> {
         )),
     )
     .waiting_on_imports(patience)
-    .looking_up(lookup);
+    .looking_up(lookup)
+    .saying_to(Arc::new(Logged));
     let listener = tokio::net::TcpListener::bind(&settings.listen)
         .await
         .map_err(|why| format!("{} could not be listened on: {why}", settings.listen))?;

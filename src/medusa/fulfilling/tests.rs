@@ -202,7 +202,9 @@ async fn albums_and_books_are_neither_listed_searched_nor_downloading() {
 
 #[tokio::test]
 async fn a_request_naming_no_reference_a_folder_or_a_profile_it_lacks_is_refused() {
-    let fake = Fake::by_route_in_turn(settled());
+    let mut routes = settled();
+    routes.push((Method::Get, "/series?", vec![json(200, &json!([]))]));
+    let fake = Fake::by_route_in_turn(routes);
     let medusa = medusa(&fake);
     assert_eq!(
         why(medusa.request(Kind::Tv, &asking(0, vec![1], false)).await),
@@ -314,20 +316,6 @@ async fn a_series_asked_to_air_on_wants_what_airs_later() {
         "/api/v2/series/tvdb81189".to_owned(),
         Some(json!({ "config": { "defaultEpisodeStatus": "Wanted" } }))
     )));
-}
-
-#[tokio::test]
-async fn a_series_medusa_is_still_adding_is_refused_and_nothing_more_is_written() {
-    let fake = adding(vec![busy(true)]);
-    assert_eq!(
-        why(medusa(&fake)
-            .request(Kind::Tv, &asking(BAD, vec![1], false))
-            .await),
-        so(refused(
-            "Medusa had not finished adding the series with TheTVDB id 81189 in time"
-        ))
-    );
-    assert_eq!(writes(&fake).len(), 1);
 }
 
 const DAILY: i64 = 71256;
@@ -530,6 +518,11 @@ async fn a_series_medusa_is_still_taking_out_is_refused_saying_so() {
 fn held(paused: bool, saved: &Value) -> std::sync::Arc<Fake> {
     let mut routes = settled();
     routes.extend([
+        (
+            Method::Get,
+            "/series/tvdb75932?detailed=true",
+            vec![busy(false)],
+        ),
         (
             Method::Get,
             "/series/tvdb75932/episodes",
