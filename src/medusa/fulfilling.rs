@@ -11,6 +11,7 @@ use lemonfiber_ports::service::{
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
+use super::requesting::{Taken, Turn};
 use super::series::{BACKLOG, SERIES};
 use super::wire::{Part, Series, UNASKED, WANTED};
 use super::{unsupported, Medusa};
@@ -27,7 +28,9 @@ const REMOVING_FILES: &str = "remove-files=true";
 
 const SAVED: u64 = 200;
 
-const ARRIVAL_ROUNDS: usize = 30;
+const ARRIVAL_ROUNDS: usize = 600;
+
+const REMOVAL_ROUNDS: usize = 30;
 
 const BEING_ADDED: &str = "isBeingAdded";
 
@@ -106,7 +109,7 @@ impl Medusa {
             .find(|one| one.tvdb() == Some(tvdb)))
     }
 
-    async fn held_as(&self, tvdb: i64) -> Result<Option<CuratedTitle>, Failure> {
+    pub(super) async fn held_as(&self, tvdb: i64) -> Result<Option<CuratedTitle>, Failure> {
         if tvdb <= 0 {
             return Ok(None);
         }
@@ -156,27 +159,42 @@ impl Medusa {
         Ok(())
     }
 
-    async fn arrived(&self, tvdb: i64) -> Result<Series, Failure> {
-        for _ in 0..ARRIVAL_ROUNDS {
-            tokio::time::sleep(self.pause).await;
-            if let Some(series) = self.followed_as(tvdb).await? {
-                let adding: Adding = self
-                    .read(
-                        &format!("{SERIES}/{}?detailed=true", series.id.slug),
-                        "Medusa did not say whether it had finished adding the series",
-                    )
-                    .await?;
-                if adding.done() {
-                    return Ok(series);
-                }
-            }
-        }
-        Err(self.endpoint.refused(&format!(
-            "Medusa had not finished adding the series with TheTVDB id {tvdb} in time"
-        )))
+    async fn added_whole(&self, series: &Series) -> Result<bool, Failure> {
+        let adding: Adding = self
+            .read(
+                &format!("{SERIES}/{}?detailed=true", series.id.slug),
+                "Medusa did not say whether it had finished adding the series",
+            )
+            .await?;
+        Ok(adding.done())
     }
 
-    async fn added(&self, request: &TitleRequest) -> Result<Series, Failure> {
+    async fn landed(&self, tvdb: i64) -> Result<Option<Series>, Failure> {
+        match self.followed_as(tvdb).await? {
+            Some(series) if self.added_whole(&series).await? => Ok(Some(series)),
+            _ => Ok(None),
+        }
+    }
+
+    async fn arrived(&self, tvdb: i64) -> Result<Series, Failure> {
+        let mut unread = None;
+        for _ in 0..ARRIVAL_ROUNDS {
+            tokio::time::sleep(self.pause).await;
+            match self.landed(tvdb).await {
+                Ok(Some(series)) => return Ok(series),
+                Ok(None) => unread = None,
+                Err(failure) => unread = Some(failure),
+            }
+        }
+        Err(unread.unwrap_or_else(|| {
+            self.endpoint.refused(&format!(
+                "Medusa had not finished adding the series with TheTVDB id {tvdb} in time"
+            ))
+        }))
+    }
+
+    async fn added(&self, request: &TitleRequest, turn: &Turn) -> Result<Series, Failure> {
+        self.refuse_what_it_lacks(request).await?;
         self.follow(
             request.reference,
             &request.root_folder,
@@ -188,6 +206,7 @@ impl Medusa {
             ],
         )
         .await?;
+        turn.is(Taken::Adding);
         let series = self.arrived(request.reference).await?;
         let later = if request.later_seasons {
             WANTED_NAME
@@ -203,8 +222,8 @@ impl Medusa {
         Ok(series)
     }
 
-    async fn added_holding(&self, request: &TitleRequest) -> Result<Series, Failure> {
-        let series = self.added(request).await?;
+    async fn added_holding(&self, request: &TitleRequest, turn: &Turn) -> Result<Series, Failure> {
+        let series = self.added(request, turn).await?;
         let parts = self.episodes(&series.id.slug, None).await?;
         if request.seasons.is_empty()
             || parts
@@ -239,7 +258,7 @@ impl Medusa {
             )
             .await?;
         self.endpoint.expect_success(&response)?;
-        for _ in 0..ARRIVAL_ROUNDS {
+        for _ in 0..REMOVAL_ROUNDS {
             if self.followed_as(tvdb).await?.is_none() {
                 return Ok(());
             }
@@ -296,6 +315,32 @@ impl Medusa {
         self.done(Method::Put, BACKLOG, &json!({ "showSlug": series.id.slug }))
             .await
     }
+
+    pub(super) async fn carried_out(
+        &self,
+        request: &TitleRequest,
+        turn: &Turn,
+    ) -> Result<CuratedTitle, Failure> {
+        let series = match self.followed_as(request.reference).await? {
+            Some(series) => {
+                turn.is(Taken::Held);
+                let series = if self.added_whole(&series).await? {
+                    series
+                } else {
+                    self.arrived(request.reference).await?
+                };
+                self.watching(&series).await?;
+                series
+            }
+            None => self.added_holding(request, turn).await?,
+        };
+        self.want(&series, &request.seasons).await?;
+        if request.search {
+            self.backlog(&series).await?;
+        }
+        let series = self.held_series(request.reference).await?;
+        self.curated_from(&series, request.reference).await
+    }
 }
 
 #[async_trait]
@@ -342,20 +387,7 @@ impl Fulfilling for Medusa {
                 .endpoint
                 .refused("a series is requested by its TheTVDB id, and this request names none"));
         }
-        self.refuse_what_it_lacks(request).await?;
-        let series = match self.followed_as(request.reference).await? {
-            Some(series) => {
-                self.watching(&series).await?;
-                series
-            }
-            None => self.added_holding(request).await?,
-        };
-        self.want(&series, &request.seasons).await?;
-        if request.search {
-            self.backlog(&series).await?;
-        }
-        let series = self.held_series(request.reference).await?;
-        self.curated_from(&series, request.reference).await
+        self.requested(request).await
     }
 
     async fn search(&self, kind: TitleKind, id: &CuratorId) -> Result<(), Failure> {
